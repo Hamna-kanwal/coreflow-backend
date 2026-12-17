@@ -19,7 +19,7 @@ const userSchema = new mongoose.Schema(
     // ---- NAYE FIELDS ----
     subscriptionPlan: {
       type: String,
-      enum: ["monthly", "six_months", "twelve_months", null],
+      enum: ["core", "premium", null],
       default: null,
     },
     subscriptionStartDate: { type: Date, default: null },
@@ -41,6 +41,12 @@ const userSchema = new mongoose.Schema(
         ref: "Training",
       },
     ],
+    stripeCustomerId: { type: String },
+stripeSubscriptionId: { type: String, index: true },
+hasUsedTrial: { type: Boolean, default: false },
+isFoundingMember: { type: Boolean, default: false },
+cancelAtPeriodEnd: { type: Boolean, default: false },
+coachNotifiedFor: { type: String },
 
     blockedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }]
   },

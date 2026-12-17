@@ -36,6 +36,9 @@ if (!process.env.PUSHER_APP_ID) {
 }
 
 const app = express();
+const { stripeWebhook } = require("./src/api/controller/subscription");
+
+app.post("/api/v1/stripe/webhook", express.raw({ type: "application/json" }), stripeWebhook);
 
 // ==========================================
 // 3. MIDDLEWARES & CORS

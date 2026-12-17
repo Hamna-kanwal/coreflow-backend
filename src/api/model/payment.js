@@ -12,7 +12,7 @@ const paymentSchema = new mongoose.Schema({
   paymentDate: { type: Date, default: Date.now },
 
   // ---- NAYE FIELDS ----
-  plan: { type: String, enum: ["monthly", "six_months", "twelve_months"], required: true },
+  plan: { type: String, enum: ["core", "premium"], required: true },
   discountPercent: { type: Number, default: 0 },
   durationDays: { type: Number, required: true },
 }, { timestamps: true });

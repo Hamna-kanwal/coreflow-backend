@@ -1,4 +1,3 @@
-const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
 const User = require("../model/user");
 const bcrypt = require('bcryptjs');
 const jwt = require("jsonwebtoken");
@@ -11,36 +10,8 @@ const mongoose = require("mongoose");
 const Payment = require("../model/payment");
 const cloudinary = require("../utils/cloudinary");
 const SubExercise = require("../model/subexercises");
+const { cancelIfOpen } = require("./subscription");
 const specialEmails = ["atillar8@gmail.com", "billysamjay@gmail.com"];
-
-// ---- SUBSCRIPTION PLANS (config file ki bajaye yahin) ----
-const SUBSCRIPTION_PLANS = {
-  monthly: {
-    label: "Monthly",
-    basePrice: 99,
-    discountPercent: 0,
-    durationDays: 30,
-  },
-  six_months: {
-    label: "6 Months",
-    basePrice: 99 * 6,
-    discountPercent: 10,
-    durationDays: 182,
-  },
-  twelve_months: {
-    label: "12 Months",
-    basePrice: 99 * 12,
-    discountPercent: 20,
-    durationDays: 365,
-  },
-};
-
-function getPlanAmountInCents(planKey) {
-  const plan = SUBSCRIPTION_PLANS[planKey];
-  if (!plan) return null;
-  const finalPrice = plan.basePrice * (1 - plan.discountPercent / 100);
-  return Math.round(finalPrice * 100);
-}
 
 const register = async (req, res) => {
   try {
@@ -79,7 +50,7 @@ const register = async (req, res) => {
       email,
       password: hashedPassword,
       phonenumber: phonenumber || null,
-      is_admin: req.body.is_admin || false,
+      is_admin: false,
       isVerified: false,
       emailVerifyToken: verifyToken,
       emailVerifyExpires: verifyExpires,
@@ -373,8 +344,15 @@ const UpdateProfile = async (req, res) => {
 };
 
 const deleteUser = async (req, res) => {
-  await User.findByIdAndDelete(req.params.id);
-  res.json({ message: "User deleted successfully" });
+  try {
+    const user = await User.findById(req.params.id);
+    if (!user) return res.status(404).json({ message: "User not found" });
+    await cancelIfOpen(user.stripeSubscriptionId);
+    await user.deleteOne();
+    return res.json({ message: "User deleted successfully" });
+  } catch (error) {
+    return res.status(500).json({ message: "Internal server error" });
+  }
 };
 
 const deleteUserAccount = async (req, res) => {
@@ -390,6 +368,7 @@ const deleteUserAccount = async (req, res) => {
       });
     }
 
+    await cancelIfOpen(user.stripeSubscriptionId);
     await User.findByIdAndDelete(userId);
 
     res.status(200).json({ 
@@ -534,108 +513,6 @@ const incrementVideoCount = async (req, res) => {
     return res.status(403).json({ success: false, message: "Free limit reached. Please subscribe." });
   } catch (error) {
     res.status(500).json({ success: false, message: "Server error" });
-  }
-};
-
-// ---- UPDATED ----
-const createPaymentIntent = async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const { plan } = req.body; // "monthly" | "six_months" | "twelve_months"
-
-    if (!plan || !SUBSCRIPTION_PLANS[plan]) {
-      return res.status(400).json({ success: false, message: "Invalid or missing plan" });
-    }
-
-    const amountInCents = getPlanAmountInCents(plan);
-
- const paymentIntent = await stripe.paymentIntents.create({
-  amount: amountInCents,
-  currency: "gbp",
-  payment_method_types: ["card"],
-  metadata: { userId, plan }
-});
-    res.status(200).json({
-      success: true,
-      clientSecret: paymentIntent.client_secret,
-      paymentIntentId: paymentIntent.id,
-      plan,
-      amount: amountInCents / 100
-    });
-  } catch (error) {
-    res.status(500).json({ success: false, message: "Unable to create PaymentIntent" });
-  }
-};
-
-// ---- UPDATED ----
-const verifyMobilePayment = async (req, res) => {
-  try {
-    const { paymentIntentId } = req.body;
-    if (!paymentIntentId) {
-      return res.status(400).json({ success: false, message: "PaymentIntentId is required" });
-    }
-    const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
-
-    if (paymentIntent.status === "succeeded") {
-      const plan = paymentIntent.metadata.plan;
-      const planConfig = SUBSCRIPTION_PLANS[plan];
-
-      if (!planConfig) {
-        return res.status(400).json({ paymentStatus: false, message: "Unknown plan on payment" });
-      }
-
-      const now = new Date();
-      const endDate = new Date(now.getTime() + planConfig.durationDays * 24 * 60 * 60 * 1000);
-
-      await User.findByIdAndUpdate(req.user.id, {
-        isSubscriptionActive: true,
-        subscriptionPlan: plan,
-        subscriptionStartDate: now,
-        subscriptionEndDate: endDate
-      });
-
-      const user = await User.findById(req.user.id);
-
-      await Payment.create({
-        userId: user._id,
-        sessionId: paymentIntent.id,
-        amount: paymentIntent.amount,
-        status: "succeeded",
-        plan,
-        discountPercent: planConfig.discountPercent,
-        durationDays: planConfig.durationDays
-      });
-
-      const transporter = nodemailer.createTransport({
-        host: "smtp.hostinger.com",
-        port: 465,
-        secure: true,
-        auth: {
-          user: process.env.EMAIL_USER,
-          pass: process.env.EMAIL_PASS
-        }
-      });
-
-      await transporter.sendMail({
-        from: `"CoreFlowFit" <${process.env.EMAIL_USER}>`,
-        to: user.email,
-        subject: "Payment Successful",
-        html: `
-          <h2>Payment Confirmation</h2>
-          <p>Dear ${user.fullname},</p>
-        <p>Your payment of £${(paymentIntent.amount / 100).toFixed(2)} has been successfully received.</p>
-          <p>Plan: <b>${planConfig.label}</b>${planConfig.discountPercent ? ` (${planConfig.discountPercent}% discount applied)` : ""}</p>
-          <p>Your subscription is now active until <b>${endDate.toDateString()}</b>.</p>
-          <p>Thank you for your purchase</p>
-        `
-      });
-
-      return res.status(200).json({ paymentStatus: true, plan, subscriptionEndDate: endDate });
-    }
-    res.status(200).json({ paymentStatus: false });
-  } catch (error) {
-    console.error("VERIFY PAYMENT ERROR 👉", error);
-    res.status(500).json({ paymentStatus: false });
   }
 };
 
@@ -819,8 +696,6 @@ module.exports = {
   incrementVideoCount,
   getPaymentHistory,
   changePassword,
-  createPaymentIntent,
-  verifyMobilePayment,
   uploadProfileImage,
   getSecureDownloadLink,
   resendVerificationEmail,
