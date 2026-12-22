@@ -11,6 +11,10 @@ const FOUNDING_LIMIT = 20;
 const RESERVATION_MINUTES = 30;
 const FOUNDING_START = new Date(process.env.FOUNDING_START || "2027-01-01T00:00:00Z");
 const FOUNDING_END = new Date(process.env.FOUNDING_END || "2027-02-01T00:00:00Z");
+const FOUNDING_PREVIEW_EMAILS = ["usama02@yopmail.com"];
+
+const isFoundingPreviewUser = (user) =>
+  FOUNDING_PREVIEW_EMAILS.includes(String(user?.email || "").trim().toLowerCase());
 
 // productName must match the product name in the Stripe dashboard exactly.
 const PLANS = {
@@ -76,9 +80,11 @@ const isFoundingWindow = () => {
   return now >= FOUNDING_START && now < FOUNDING_END;
 };
 
-const getSpotsLeft = async (userId) => {
+const getSpotsLeft = async (user) => {
+  if (isFoundingPreviewUser(user)) return 1;
+
   if (!isFoundingWindow()) return 0;
-  const own = await FoundingSlot.findOne({ userId });
+  const own = await FoundingSlot.findOne({ userId: user._id });
   if (own) return own.status === "claimed" ? 0 : 1;
   const taken = await FoundingSlot.countDocuments({
     $or: [{ status: "claimed" }, { reservedUntil: { $gt: new Date() } }],
@@ -99,12 +105,14 @@ const cancelIfOpen = async (subscriptionId) => {
 };
 
 // Atomically holds one founding seat so that no more than 20 can ever be sold.
-const reserveFoundingSlot = async (userId) => {
+const reserveFoundingSlot = async (user) => {
+  if (isFoundingPreviewUser(user)) return { preview: true };
+
   if (!isFoundingWindow()) return null;
 
   const reservedUntil = new Date(Date.now() + RESERVATION_MINUTES * 60 * 1000);
 
-  const own = await FoundingSlot.findOne({ userId });
+  const own = await FoundingSlot.findOne({ userId: user._id });
   if (own) {
     if (own.status === "claimed") return null;
     own.reservedUntil = reservedUntil;
@@ -114,7 +122,7 @@ const reserveFoundingSlot = async (userId) => {
 
   for (let seat = 1; seat <= FOUNDING_LIMIT; seat++) {
     try {
-      return await FoundingSlot.create({ _id: seat, userId, reservedUntil });
+      return await FoundingSlot.create({ _id: seat, userId: user._id, reservedUntil });
     } catch (error) {
       if (error.code !== 11000) throw error;
     }
@@ -123,7 +131,7 @@ const reserveFoundingSlot = async (userId) => {
   // All seats are used: take over an abandoned reservation if there is one.
   const expired = await FoundingSlot.findOneAndUpdate(
     { status: "reserved", reservedUntil: { $lt: new Date() } },
-    { $set: { userId, reservedUntil }, $unset: { subscriptionId: 1 } },
+    { $set: { userId: user._id, reservedUntil }, $unset: { subscriptionId: 1 } },
     { new: false }
   );
   if (!expired) return null;
@@ -137,7 +145,7 @@ const getPlans = async (req, res) => {
     const user = await User.findById(req.user.id);
     if (!user) return res.status(404).json({ success: false, message: "User not found" });
 
-    const spotsLeft = await getSpotsLeft(user._id);
+    const spotsLeft = await getSpotsLeft(user);
 
     return res.status(200).json({
       success: true,
@@ -206,7 +214,7 @@ const createPaymentIntent = async (req, res) => {
     // Remove any earlier unfinished attempt before creating a new one.
     await cancelIfOpen(user.stripeSubscriptionId);
 
-    const slot = plan === "premium" ? await reserveFoundingSlot(user._id) : null;
+    const slot = plan === "premium" ? await reserveFoundingSlot(user) : null;
     const trialDays = user.hasUsedTrial ? 0 : TRIAL_DAYS;
 
     const priceId = await findPriceId(
@@ -234,7 +242,7 @@ const createPaymentIntent = async (req, res) => {
     if (trialDays) user.hasUsedTrial = true;
     await user.save();
 
-    if (slot) {
+    if (slot?._id) {
       await FoundingSlot.updateOne({ _id: slot._id }, { subscriptionId: subscription.id });
     }
 
