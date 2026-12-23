@@ -5,7 +5,7 @@ const AppVersion = require("../src/api/model/AppVersion");
 const records = [
   {
     platform: "android",
-    minimumVersion: "1.18.0",
+    minimumVersion: "1.19.0",
     storeUrl: "https://play.google.com/store/apps/details?id=com.teqnoor.coreflow.app",
     message: "Please update Coreflow to continue.",
   },
@@ -14,7 +14,7 @@ const records = [
 if (process.env.IOS_APP_STORE_ID) {
   records.push({
     platform: "ios",
-    minimumVersion: "1.18.0",
+    minimumVersion: "1.19.0",
     storeUrl: `https://apps.apple.com/app/id${process.env.IOS_APP_STORE_ID}`,
     message: "Please update Coreflow to continue.",
   });
