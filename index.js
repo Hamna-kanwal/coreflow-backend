@@ -96,7 +96,7 @@ app.use("/api/v1", require("./src/api/routes/contactRoutes.js"));
 app.use("/api/v1/notifications", require("./src/api/routes/notificationRoutes.js"));
 app.use("/api/v1/live", require("./src/api/routes/liveRoutes.js"));
 app.use("/api/v1/community-categories", require("./src/api/routes/categoryRoutes.js"));
-
+app.use("/api/v1/app", require("./src/api/routes/appVersionRoutes.js"));
 // ==========================================
 // 5. CRON JOBS
 // ==========================================
