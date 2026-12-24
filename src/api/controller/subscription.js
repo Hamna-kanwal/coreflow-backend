@@ -11,7 +11,7 @@ const FOUNDING_LIMIT = 20;
 const RESERVATION_MINUTES = 30;
 const FOUNDING_START = new Date(process.env.FOUNDING_START || "2027-01-01T00:00:00Z");
 const FOUNDING_END = new Date(process.env.FOUNDING_END || "2027-02-01T00:00:00Z");
-const FOUNDING_PREVIEW_EMAILS = ["usama02@yopmail.com"];
+const FOUNDING_PREVIEW_EMAILS = ["usama02@yopmail.com,hamnakanwal725@gmail.com"];
 
 const isFoundingPreviewUser = (user) =>
   FOUNDING_PREVIEW_EMAILS.includes(String(user?.email || "").trim().toLowerCase());

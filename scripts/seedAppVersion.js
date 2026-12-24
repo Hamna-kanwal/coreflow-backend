@@ -26,7 +26,7 @@ if (process.env.IOS_APP_STORE_ID) {
     for (const record of records) {
       await AppVersion.updateOne(
         { platform: record.platform },
-        { $setOnInsert: record },
+        { $set: record },
         { upsert: true }
       );
     }
